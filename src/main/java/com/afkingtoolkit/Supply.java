@@ -29,15 +29,17 @@ enum Supply
 		"magic potion", "divine magic potion", "battlemage potion", "divine battlemage potion", "magic mix",
 		"magic essence", "imbued heart", "saturated heart", "ancient brew", "forgotten brew");
 
-	static Supply boostFor(Skill skill)
+	/** The supply that boosts a combat stat, or null for stats no tracked supply boosts. */
+	static Supply boostedBy(Skill skill)
 	{
 		switch (skill)
 		{
 			case ATTACK: return ATTACK;
+			case STRENGTH: return STRENGTH;
 			case DEFENCE: return DEFENCE;
 			case RANGED: return RANGED;
 			case MAGIC: return MAGIC;
-			default: return STRENGTH;
+			default: return null;
 		}
 	}
 

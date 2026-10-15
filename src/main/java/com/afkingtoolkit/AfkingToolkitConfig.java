@@ -56,15 +56,16 @@ public interface AfkingToolkitConfig extends Config
 
 	enum CombatStat
 	{
-		STRENGTH(Skill.STRENGTH), ATTACK(Skill.ATTACK), DEFENCE(Skill.DEFENCE),
+		SUPPLIES(null), STRENGTH(Skill.STRENGTH), ATTACK(Skill.ATTACK), DEFENCE(Skill.DEFENCE),
 		RANGED(Skill.RANGED), MAGIC(Skill.MAGIC);
 
+		/** Null for {@link #SUPPLIES}, which watches whatever the carried supplies boost. */
 		final Skill skill;
 
 		CombatStat(Skill skill) { this.skill = skill; }
 
 		@Override
-		public String toString() { return skill.getName(); }
+		public String toString() { return skill == null ? "From supplies" : skill.getName(); }
 	}
 
 	@ConfigSection(name = "Display", description = "", position = 0)
@@ -137,12 +138,12 @@ public interface AfkingToolkitConfig extends Config
 	@ConfigItem(keyName = "boostMode", name = "Alert when", description = "Off, always, or only while you carry potions or hearts that boost the stat.", section = boost, position = 0)
 	default Trigger boostMode() { return Trigger.SUPPLIES; }
 
-	@ConfigItem(keyName = "combatStat", name = "Stat", description = "", section = boost, position = 1)
-	default CombatStat combatStat() { return CombatStat.STRENGTH; }
+	@ConfigItem(keyName = "combatStat", name = "Stat", description = "From supplies watches every stat boosted by the potions or hearts you carry.", section = boost, position = 1)
+	default CombatStat combatStat() { return CombatStat.SUPPLIES; }
 
-	@Range(min = 1, max = 125)
-	@ConfigItem(keyName = "boostThreshold", name = "Alert at or below", description = "The current boosted level, not the amount above your base level.", section = boost, position = 2)
-	default int boostThreshold() { return 109; }
+	@Range(min = 0, max = 30)
+	@ConfigItem(keyName = "boostLevelsAbove", name = "Alert at or below", description = "Levels above your base level. For example, 5 alerts once the boost has worn down to +5 or less.", section = boost, position = 2)
+	default int boostLevelsAbove() { return 10; }
 
 	@ConfigItem(keyName = "boostColor", name = "Colour", description = "", section = boost, position = 3)
 	default Color boostColor() { return new Color(60, 210, 100); }
@@ -153,16 +154,19 @@ public interface AfkingToolkitConfig extends Config
 	@ConfigItem(keyName = "showBoost", name = "Show current level", description = "", section = boost, position = 5)
 	default boolean showBoost() { return false; }
 
-	@ConfigItem(keyName = "poisonMode", name = "Alert when", description = "Alerts whenever protection is absent, even if you are not poisoned. Off, always, or only while you carry an antipoison, antidote or anti-venom.", section = poison, position = 0)
+	@ConfigItem(keyName = "poisonMode", name = "Alert when", description = "Off, always, or only while you carry an antipoison, antidote or anti-venom.", section = poison, position = 0)
 	default Trigger poisonMode() { return Trigger.SUPPLIES; }
 
-	@ConfigItem(keyName = "poisonColor", name = "Colour", description = "", section = poison, position = 1)
+	@ConfigItem(keyName = "poisonOnlyWhenPoisoned", name = "Only when poisoned", description = "Alerts only while you are poisoned or venomed. When off, alerts whenever poison protection is missing.", section = poison, position = 1)
+	default boolean poisonOnlyWhenPoisoned() { return false; }
+
+	@ConfigItem(keyName = "poisonColor", name = "Colour", description = "", section = poison, position = 2)
 	default Color poisonColor() { return new Color(235, 65, 65); }
 
-	@ConfigItem(keyName = "poisonStyle", name = "Style", description = "", section = poison, position = 2)
+	@ConfigItem(keyName = "poisonStyle", name = "Style", description = "", section = poison, position = 3)
 	default AlertStyle poisonStyle() { return AlertStyle.FLASH; }
 
-	@ConfigItem(keyName = "showPoison", name = "Show protection timer", description = "An estimate until the next poison-state update is observed.", section = poison, position = 3)
+	@ConfigItem(keyName = "showPoison", name = "Show protection timer", description = "An estimate until the next poison-state update is observed.", section = poison, position = 4)
 	default boolean showPoison() { return false; }
 
 	@ConfigItem(keyName = "prayerMode", name = "Alert when", description = "Off, always, or only while you carry prayer or super restore potions.", section = prayer, position = 0)
@@ -170,7 +174,7 @@ public interface AfkingToolkitConfig extends Config
 
 	@Range(min = 0, max = 99)
 	@ConfigItem(keyName = "prayerThreshold", name = "Alert at or below", description = "", section = prayer, position = 1)
-	default int prayerThreshold() { return 7; }
+	default int prayerThreshold() { return 30; }
 
 	@ConfigItem(keyName = "prayerColor", name = "Colour", description = "", section = prayer, position = 2)
 	default Color prayerColor() { return new Color(60, 200, 240); }
@@ -205,7 +209,7 @@ public interface AfkingToolkitConfig extends Config
 
 	@Range(min = 0, max = 59)
 	@ConfigItem(keyName = "cannonThreshold", name = "Alert at or below", description = "Cannonballs remaining in your cannon.", section = cannon, position = 2)
-	default int cannonThreshold() { return 0; }
+	default int cannonThreshold() { return 5; }
 
 	@ConfigItem(keyName = "cannonRepairAlert", name = "Repair alert", description = "", section = cannon, position = 3)
 	default boolean cannonRepairAlert() { return true; }
@@ -277,16 +281,7 @@ public interface AfkingToolkitConfig extends Config
 	@ConfigItem(keyName = "braceletStyle", name = "Style", description = "", section = bracelet, position = 2)
 	default AlertStyle braceletStyle() { return AlertStyle.FLASH; }
 
-	@ConfigItem(keyName = "slayerEnabled", name = "Off-task alert", description = "Alerts when you kill a monster that does not count towards your slayer task, including after the task is finished.", section = slayer, position = 0)
-	default boolean slayerEnabled() { return false; }
-
-	@ConfigItem(keyName = "slayerColor", name = "Colour", description = "", section = slayer, position = 1)
-	default Color slayerColor() { return new Color(230, 40, 40); }
-
-	@ConfigItem(keyName = "slayerStyle", name = "Style", description = "", section = slayer, position = 2)
-	default AlertStyle slayerStyle() { return AlertStyle.SOLID; }
-
-	@ConfigItem(keyName = "slayerPause", name = "Pause when task ends", description = "Pauses the overlay and notifications when your task count reaches zero, whether you finished or skipped the task. Press the pause hotkey to resume.", section = slayer, position = 3)
+	@ConfigItem(keyName = "slayerPause", name = "Pause when task ends", description = "Pauses the overlay and notifications when your task count reaches zero, whether you finished or skipped the task. Press the pause hotkey to resume.", section = slayer, position = 0)
 	default boolean slayerPause() { return false; }
 
 	@ConfigItem(keyName = "idleEnabled", name = "Enabled", description = "Alerts when you stop gaining experience. Waits for your first experience drop after logging in.", section = idle, position = 0)
@@ -329,9 +324,6 @@ public interface AfkingToolkitConfig extends Config
 
 	@ConfigItem(keyName = "braceletNotification", name = "Notify", description = "Sends a notification when this alert starts.", section = bracelet, position = 99)
 	default Notification braceletNotification() { return Notification.OFF; }
-
-	@ConfigItem(keyName = "slayerNotification", name = "Notify", description = "Sends a notification when this alert starts.", section = slayer, position = 99)
-	default Notification slayerNotification() { return Notification.OFF; }
 
 	@ConfigItem(keyName = "idleNotification", name = "Notify", description = "Sends a notification when this alert starts.", section = idle, position = 99)
 	default Notification idleNotification() { return Notification.OFF; }

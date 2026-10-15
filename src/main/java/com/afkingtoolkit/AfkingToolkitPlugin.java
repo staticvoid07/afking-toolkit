@@ -16,7 +16,6 @@ import net.runelite.api.GameState;
 import net.runelite.api.Item;
 import net.runelite.api.ItemComposition;
 import net.runelite.api.ItemContainer;
-import net.runelite.api.NPC;
 import net.runelite.api.Player;
 import net.runelite.api.Skill;
 import net.runelite.api.Tile;
@@ -25,11 +24,9 @@ import net.runelite.api.WorldView;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
-import net.runelite.api.events.HitsplatApplied;
 import net.runelite.api.events.ItemContainerChanged;
 import net.runelite.api.events.ItemDespawned;
 import net.runelite.api.events.ItemSpawned;
-import net.runelite.api.events.NpcDespawned;
 import net.runelite.api.events.StatChanged;
 import net.runelite.api.events.VarbitChanged;
 import net.runelite.api.gameval.InventoryID;
@@ -52,8 +49,8 @@ import org.slf4j.LoggerFactory;
 
 @PluginDescriptor(
 	name = "AFKing Toolkit",
-	description = "A collection of helpers for AFK skilling",
-	tags = {"afk", "idle", "notifier"}
+	description = "Dims the screen and alerts you when boosts, prayer, health, poison, cannon, drops, slayer bracelets or idling need attention",
+	tags = {"afk", "idle", "alt", "combat", "cannon", "slayer", "notifications", "loot"}
 )
 public class AfkingToolkitPlugin extends Plugin
 {
@@ -73,7 +70,7 @@ public class AfkingToolkitPlugin extends Plugin
 	private final PoisonProtection poison = new PoisonProtection();
 	private final CannonActivity cannonActivity = new CannonActivity();
 	private final IdleTracker idle = new IdleTracker();
-	private final SlayerKills slayer = new SlayerKills();
+	private int slayerCount = -1;
 	private final Map<Integer, Set<Supply>> supplyCache = new HashMap<>();
 	private Set<Supply> carried = Set.of();
 	private Set<String> notified = Set.of();
@@ -120,7 +117,7 @@ public class AfkingToolkitPlugin extends Plugin
 			poison.clear();
 			cannonActivity.clear();
 			idle.clear();
-			slayer.clear();
+			slayerCount = -1;
 			groundDrops.configure(config.dropNames());
 			scanDrops();
 			refresh();
@@ -143,7 +140,7 @@ public class AfkingToolkitPlugin extends Plugin
 			clearPickupDelay();
 			cannonActivity.clear();
 			idle.clear();
-			slayer.clear();
+			slayerCount = -1;
 			notified = Set.of();
 		});
 	}
@@ -180,12 +177,11 @@ public class AfkingToolkitPlugin extends Plugin
 			groundDrops.clear();
 			cannonActivity.clear();
 			clearPickupDelay();
-			slayer.forgetNpcs();
 			if (event.getGameState() == GameState.LOGIN_SCREEN || event.getGameState() == GameState.HOPPING)
 			{
 				poison.clear();
 				idle.clear();
-				slayer.clear();
+				slayerCount = -1;
 				notified = Set.of();
 			}
 		}
@@ -194,10 +190,10 @@ public class AfkingToolkitPlugin extends Plugin
 	@Subscribe
 	public void onGameTick(GameTick event)
 	{
-		if (slayer.tick(client.getVarpValue(VarPlayerID.SLAYER_COUNT), client.getTickCount()) && config.slayerPause())
-		{
-			paused = true;
-		}
+		// The task count reaches zero when a task is finished or skipped.
+		int count = client.getVarpValue(VarPlayerID.SLAYER_COUNT);
+		if (slayerCount > 0 && count == 0 && config.slayerPause()) { paused = true; }
+		slayerCount = count;
 		refresh();
 	}
 
@@ -206,7 +202,7 @@ public class AfkingToolkitPlugin extends Plugin
 	{
 		boolean gained = idle.xpChanged(event.getSkill(), event.getXp(), client.getTickCount());
 		if (gained || event.getSkill() == Skill.HITPOINTS || event.getSkill() == Skill.PRAYER
-			|| event.getSkill() == config.combatStat().skill)
+			|| Supply.boostedBy(event.getSkill()) != null)
 		{
 			refresh();
 		}
@@ -219,23 +215,11 @@ public class AfkingToolkitPlugin extends Plugin
 	}
 
 	@Subscribe
-	public void onHitsplatApplied(HitsplatApplied event)
-	{
-		if (event.getActor() instanceof NPC && event.getHitsplat().isMine())
-		{
-			slayer.damaged((NPC) event.getActor(), client.getTickCount());
-		}
-	}
-
-	@Subscribe
-	public void onNpcDespawned(NpcDespawned event) { slayer.despawned(event.getNpc(), client.getTickCount()); }
-
-	@Subscribe
 	public void onVarbitChanged(VarbitChanged event)
 	{
 		if (event.getVarpId() == VarPlayerID.POISON || event.getVarpId() == VarPlayerID.DROPCANNON
 			|| event.getVarpId() == VarPlayerID.ROCKTHROWER || event.getVarpId() == VarPlayerID.OWNEDMCANNON
-			|| event.getVarpId() == VarPlayerID.SLAYER_COUNT || event.getVarbitId() == VarbitID.MCANNON_DECAYED
+			|| event.getVarbitId() == VarbitID.MCANNON_DECAYED
 			|| event.getVarbitId() == VarbitID.GOADING_POTION_TIMER
 			|| event.getVarbitId() == VarbitID.PRAYER_REGENERATION_POTION_TIMER)
 		{
@@ -329,23 +313,45 @@ public class AfkingToolkitPlugin extends Plugin
 		poison.update(client.getVarpValue(VarPlayerID.POISON), tick);
 		if (config.poisonMode() != AfkingToolkitConfig.Trigger.OFF)
 		{
-			if (!poison.isProtected() && triggered(config.poisonMode(), Supply.ANTIPOISON))
+			boolean needed = config.poisonOnlyWhenPoisoned() ? poison.isPoisoned() : !poison.isProtected();
+			if (needed && triggered(config.poisonMode(), Supply.ANTIPOISON))
 			{
-				alerts.add(new ToolkitDisplay.Alert("Drink anti-poison", config.poisonColor(), config.poisonStyle(), config.poisonNotification()));
+				String message = poison.isVenomed() ? "Cure venom" : poison.isPoisoned() ? "Cure poison" : "Drink anti-poison";
+				alerts.add(new ToolkitDisplay.Alert(message, config.poisonColor(), config.poisonStyle(), config.poisonNotification()));
 			}
 			if (config.showPoison()) { status.add(poison.status(tick)); }
 		}
 
-		Skill combatStat = config.combatStat().skill;
-		int boost = client.getBoostedSkillLevel(combatStat);
 		if (config.boostMode() != AfkingToolkitConfig.Trigger.OFF)
 		{
-			if (boost <= config.boostThreshold() && triggered(config.boostMode(), Supply.boostFor(combatStat)))
+			Skill chosen = config.combatStat().skill;
+			List<Skill> watched = new ArrayList<>();
+			boolean boostTriggered = true;
+			if (chosen == null)
 			{
-				alerts.add(new ToolkitDisplay.Alert("Boost " + combatStat.getName().toLowerCase(Locale.ROOT),
+				for (AfkingToolkitConfig.CombatStat stat : AfkingToolkitConfig.CombatStat.values())
+				{
+					if (stat.skill != null && carried.contains(Supply.boostedBy(stat.skill))) { watched.add(stat.skill); }
+				}
+			}
+			else
+			{
+				watched.add(chosen);
+				boostTriggered = triggered(config.boostMode(), Supply.boostedBy(chosen));
+			}
+			List<Skill> low = new ArrayList<>();
+			for (Skill stat : watched)
+			{
+				int level = client.getBoostedSkillLevel(stat);
+				if (level - client.getRealSkillLevel(stat) <= config.boostLevelsAbove()) { low.add(stat); }
+				if (config.showBoost()) { status.add(stat.getName() + ": " + level); }
+			}
+			if (boostTriggered && !low.isEmpty())
+			{
+				String target = low.size() == 1 ? low.get(0).getName().toLowerCase(Locale.ROOT) : "combat stats";
+				alerts.add(new ToolkitDisplay.Alert("Boost " + target,
 					config.boostColor(), config.boostStyle(), config.boostNotification()));
 			}
-			if (config.showBoost()) { status.add(combatStat.getName() + ": " + boost); }
 		}
 
 		if (client.getVarbitValue(VarbitID.GOADING_POTION_TIMER) <= 0 && triggered(config.goadingMode(), Supply.GOADING))
@@ -391,12 +397,6 @@ public class AfkingToolkitPlugin extends Plugin
 			if (config.showCannon()) { status.add(0, ToolkitDisplay.cannonText(config.cannonPrefix(), ammo)); }
 		}
 		if (!watched || broken || ammo <= 0) { cannonActivity.clear(); }
-
-		if (config.slayerEnabled() && slayer.isOffTask(tick))
-		{
-			alerts.add(new ToolkitDisplay.Alert(slayer.hasTask() ? "Off-task kill" : "No slayer task",
-				config.slayerColor(), config.slayerStyle(), config.slayerNotification()));
-		}
 
 		if (config.idleEnabled() && idle.isIdle(tick, config.idleSeconds()))
 		{

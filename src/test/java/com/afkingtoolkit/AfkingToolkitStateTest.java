@@ -8,11 +8,9 @@ import net.runelite.api.DynamicObject;
 import net.runelite.api.GameObject;
 import net.runelite.api.EquipmentInventorySlot;
 import net.runelite.api.GameState;
-import net.runelite.api.Hitsplat;
 import net.runelite.api.Item;
 import net.runelite.api.ItemComposition;
 import net.runelite.api.ItemContainer;
-import net.runelite.api.NPC;
 import net.runelite.api.Player;
 import net.runelite.api.Skill;
 import net.runelite.api.Tile;
@@ -21,7 +19,6 @@ import net.runelite.api.WorldView;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
-import net.runelite.api.events.HitsplatApplied;
 import net.runelite.api.events.ItemDespawned;
 import net.runelite.api.events.ItemSpawned;
 import net.runelite.api.events.StatChanged;
@@ -82,6 +79,8 @@ public class AfkingToolkitStateTest
 		when(config.poisonMode()).thenReturn(AfkingToolkitConfig.Trigger.ALWAYS);
 		when(config.prayerMode()).thenReturn(AfkingToolkitConfig.Trigger.ALWAYS);
 		when(config.cannonMode()).thenReturn(AfkingToolkitConfig.CannonTrigger.ANYWHERE);
+		when(config.combatStat()).thenReturn(AfkingToolkitConfig.CombatStat.STRENGTH);
+		when(client.getRealSkillLevel(any(Skill.class))).thenReturn(99);
 		plugin.startUp();
 	}
 
@@ -109,10 +108,10 @@ public class AfkingToolkitStateTest
 	@Test
 	public void prayerThresholdIsInclusiveAndRestoringClearsIt()
 	{
-		when(client.getBoostedSkillLevel(Skill.PRAYER)).thenReturn(7);
+		when(client.getBoostedSkillLevel(Skill.PRAYER)).thenReturn(30);
 		tick();
 		assertEquals(List.of("Restore prayer"), messages());
-		when(client.getBoostedSkillLevel(Skill.PRAYER)).thenReturn(8);
+		when(client.getBoostedSkillLevel(Skill.PRAYER)).thenReturn(31);
 		tick();
 		assertTrue(messages().isEmpty());
 	}
@@ -153,6 +152,24 @@ public class AfkingToolkitStateTest
 		tick();
 		assertEquals(List.of("Drink anti-poison"), messages());
 		when(client.getVarpValue(VarPlayerID.POISON)).thenReturn(-1);
+		tick();
+		assertTrue(messages().isEmpty());
+	}
+
+	@Test
+	public void onlyWhenPoisonedIgnoresMissingProtectionAndNamesVenom()
+	{
+		when(config.poisonOnlyWhenPoisoned()).thenReturn(true);
+		when(client.getVarpValue(VarPlayerID.POISON)).thenReturn(0);
+		tick();
+		assertTrue(messages().isEmpty());
+		when(client.getVarpValue(VarPlayerID.POISON)).thenReturn(6);
+		tick();
+		assertEquals(List.of("Cure poison"), messages());
+		when(client.getVarpValue(VarPlayerID.POISON)).thenReturn(1_000_003);
+		tick();
+		assertEquals(List.of("Cure venom"), messages());
+		when(client.getVarpValue(VarPlayerID.POISON)).thenReturn(-5);
 		tick();
 		assertTrue(messages().isEmpty());
 	}
@@ -445,6 +462,46 @@ public class AfkingToolkitStateTest
 	}
 
 	@Test
+	public void boostThresholdIsRelativeToTheBaseLevel()
+	{
+		when(config.boostLevelsAbove()).thenReturn(5);
+		when(client.getRealSkillLevel(Skill.STRENGTH)).thenReturn(70);
+		when(client.getBoostedSkillLevel(Skill.STRENGTH)).thenReturn(76);
+		tick();
+		assertTrue(messages().isEmpty());
+		when(client.getBoostedSkillLevel(Skill.STRENGTH)).thenReturn(75);
+		tick();
+		assertEquals(List.of("Boost strength"), messages());
+	}
+
+	@Test
+	public void fromSuppliesWatchesEveryStatTheCarriedItemsBoost()
+	{
+		when(config.combatStat()).thenReturn(AfkingToolkitConfig.CombatStat.SUPPLIES);
+		when(config.showBoost()).thenReturn(true);
+		when(client.getBoostedSkillLevel(Skill.ATTACK)).thenReturn(118);
+		when(client.getBoostedSkillLevel(Skill.STRENGTH)).thenReturn(118);
+		when(client.getBoostedSkillLevel(Skill.DEFENCE)).thenReturn(118);
+		when(client.getBoostedSkillLevel(Skill.MAGIC)).thenReturn(99);
+		tick();
+		assertTrue(messages().isEmpty());
+		assertTrue(plugin.getDisplay().status.isEmpty());
+		carry("Super combat potion(4)");
+		tick();
+		assertTrue(messages().isEmpty());
+		assertEquals(List.of("Strength: 118", "Attack: 118", "Defence: 118"), plugin.getDisplay().status);
+		when(client.getBoostedSkillLevel(Skill.DEFENCE)).thenReturn(105);
+		tick();
+		assertEquals(List.of("Boost defence"), messages());
+		when(client.getBoostedSkillLevel(Skill.ATTACK)).thenReturn(105);
+		tick();
+		assertEquals(List.of("Boost combat stats"), messages());
+		carry("Imbued heart");
+		tick();
+		assertEquals(List.of("Boost magic"), messages());
+	}
+
+	@Test
 	public void notedSuppliesDoNotCount()
 	{
 		when(config.poisonMode()).thenReturn(AfkingToolkitConfig.Trigger.SUPPLIES);
@@ -533,43 +590,6 @@ public class AfkingToolkitStateTest
 		assertEquals(List.of("Idle"), messages());
 		plugin.onStatChanged(new StatChanged(Skill.FISHING, 1100, 50, 50));
 		assertTrue(messages().isEmpty());
-	}
-
-	@Test
-	public void slayerAlertsOnKillsThatDoNotReduceTheTask()
-	{
-		when(config.slayerEnabled()).thenReturn(true);
-		when(client.getVarpValue(VarPlayerID.SLAYER_COUNT)).thenReturn(20);
-		tickAt(0);
-		kill(1);
-		when(client.getVarpValue(VarPlayerID.SLAYER_COUNT)).thenReturn(19);
-		tickAt(2);
-		tickAt(5);
-		assertTrue(messages().isEmpty());
-		kill(10);
-		tickAt(11);
-		tickAt(14);
-		assertEquals(List.of("Off-task kill"), messages());
-		when(client.getVarpValue(VarPlayerID.SLAYER_COUNT)).thenReturn(0);
-		tickAt(15);
-		kill(30);
-		tickAt(31);
-		tickAt(34);
-		assertEquals(List.of("No slayer task"), messages());
-	}
-
-	private void kill(int tick)
-	{
-		NPC npc = mock(NPC.class);
-		Hitsplat hitsplat = mock(Hitsplat.class);
-		when(hitsplat.isMine()).thenReturn(true);
-		HitsplatApplied hit = new HitsplatApplied();
-		hit.setActor(npc);
-		hit.setHitsplat(hitsplat);
-		when(client.getTickCount()).thenReturn(tick - 1);
-		plugin.onHitsplatApplied(hit);
-		when(npc.isDead()).thenReturn(true);
-		tickAt(tick);
 	}
 
 	private void tickAt(int tick)

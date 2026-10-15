@@ -18,6 +18,10 @@ final class PoisonProtection
 
 	boolean isProtected() { return value < 0; }
 
+	boolean isPoisoned() { return value > 0; }
+
+	boolean isVenomed() { return value >= 1_000_000; }
+
 	String status(int tick)
 	{
 		if (!isProtected()) { return value > 0 ? "Poison: affected" : "Poison: unprotected"; }

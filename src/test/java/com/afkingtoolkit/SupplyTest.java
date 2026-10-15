@@ -37,8 +37,9 @@ public class SupplyTest
 		assertEquals(EnumSet.of(Supply.RANGED, Supply.DEFENCE), Supply.classify("Bastion potion(4)", null));
 		assertEquals(Set.of(Supply.MAGIC), Supply.classify("Imbued heart", null));
 		assertEquals(Set.of(Supply.MAGIC), Supply.classify("Saturated heart", null));
-		assertEquals(Supply.MAGIC, Supply.boostFor(Skill.MAGIC));
-		assertEquals(Supply.STRENGTH, Supply.boostFor(Skill.STRENGTH));
+		assertEquals(Supply.MAGIC, Supply.boostedBy(Skill.MAGIC));
+		assertEquals(Supply.STRENGTH, Supply.boostedBy(Skill.STRENGTH));
+		assertNull(Supply.boostedBy(Skill.HITPOINTS));
 	}
 
 	@Test
