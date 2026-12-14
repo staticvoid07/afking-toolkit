@@ -2,6 +2,7 @@ package com.afkingtoolkit;
 
 import com.google.inject.Provides;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -16,6 +17,8 @@ import net.runelite.api.GameState;
 import net.runelite.api.Item;
 import net.runelite.api.ItemComposition;
 import net.runelite.api.ItemContainer;
+import net.runelite.api.NPC;
+import net.runelite.api.NPCComposition;
 import net.runelite.api.Player;
 import net.runelite.api.Skill;
 import net.runelite.api.Tile;
@@ -27,6 +30,8 @@ import net.runelite.api.events.GameTick;
 import net.runelite.api.events.ItemContainerChanged;
 import net.runelite.api.events.ItemDespawned;
 import net.runelite.api.events.ItemSpawned;
+import net.runelite.api.events.NpcDespawned;
+import net.runelite.api.events.NpcSpawned;
 import net.runelite.api.events.StatChanged;
 import net.runelite.api.events.VarbitChanged;
 import net.runelite.api.gameval.InventoryID;
@@ -38,6 +43,7 @@ import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.game.ItemManager;
+import net.runelite.client.game.ItemStats;
 import net.runelite.client.input.KeyManager;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
@@ -55,6 +61,7 @@ import org.slf4j.LoggerFactory;
 public class AfkingToolkitPlugin extends Plugin
 {
 	private static final Logger log = LoggerFactory.getLogger(AfkingToolkitPlugin.class);
+	private static final int[] NMZ_MAP_REGION = {9033};
 
 	@Inject private Client client;
 	@Inject private ClientThread clientThread;
@@ -70,7 +77,9 @@ public class AfkingToolkitPlugin extends Plugin
 	private final PoisonProtection poison = new PoisonProtection();
 	private final CannonActivity cannonActivity = new CannonActivity();
 	private final IdleTracker idle = new IdleTracker();
+	private final AggressionTracker aggression = new AggressionTracker();
 	private int slayerCount = -1;
+	private int prayerBonus;
 	private final Map<Integer, Set<Supply>> supplyCache = new HashMap<>();
 	private Set<Supply> carried = Set.of();
 	private Set<String> notified = Set.of();
@@ -117,9 +126,18 @@ public class AfkingToolkitPlugin extends Plugin
 			poison.clear();
 			cannonActivity.clear();
 			idle.clear();
+			aggression.clear();
 			slayerCount = -1;
+			prayerBonus = equipmentPrayerBonus(client.getItemContainer(InventoryID.WORN));
 			groundDrops.configure(config.dropNames());
+			aggression.configure(config.aggressionNpcs());
 			scanDrops();
+			scanAggressionNpcs();
+			Player player = client.getLocalPlayer();
+			if (player != null && client.getGameState() == GameState.LOGGED_IN)
+			{
+				aggression.update(player.getWorldLocation(), client.getTickCount());
+			}
 			refresh();
 		});
 	}
@@ -140,7 +158,9 @@ public class AfkingToolkitPlugin extends Plugin
 			clearPickupDelay();
 			cannonActivity.clear();
 			idle.clear();
+			aggression.clear();
 			slayerCount = -1;
+			prayerBonus = 0;
 			notified = Set.of();
 		});
 	}
@@ -158,6 +178,11 @@ public class AfkingToolkitPlugin extends Plugin
 				clearPickupDelay();
 				scanDrops();
 			}
+			if ("aggressionNpcs".equals(event.getKey()) || "aggressionEnabled".equals(event.getKey()))
+			{
+				aggression.configure(config.aggressionNpcs());
+				scanAggressionNpcs();
+			}
 			if ("pickupDimDelay".equals(event.getKey())) { pickupUndimUntil = 0; }
 			refresh();
 		});
@@ -168,20 +193,27 @@ public class AfkingToolkitPlugin extends Plugin
 	{
 		if (event.getGameState() == GameState.LOGGED_IN)
 		{
+			prayerBonus = equipmentPrayerBonus(client.getItemContainer(InventoryID.WORN));
 			scanDrops();
+			scanAggressionNpcs();
+			Player player = client.getLocalPlayer();
+			if (player != null) { aggression.update(player.getWorldLocation(), client.getTickCount()); }
 			refresh();
 		}
 		else
 		{
 			display = ToolkitDisplay.HIDDEN;
 			groundDrops.clear();
+			aggression.clearNpcs();
 			cannonActivity.clear();
 			clearPickupDelay();
 			if (event.getGameState() == GameState.LOGIN_SCREEN || event.getGameState() == GameState.HOPPING)
 			{
 				poison.clear();
 				idle.clear();
+				aggression.clear();
 				slayerCount = -1;
+				prayerBonus = 0;
 				notified = Set.of();
 			}
 		}
@@ -190,6 +222,11 @@ public class AfkingToolkitPlugin extends Plugin
 	@Subscribe
 	public void onGameTick(GameTick event)
 	{
+		Player player = client.getLocalPlayer();
+		if (player != null && client.getGameState() == GameState.LOGGED_IN)
+		{
+			aggression.update(player.getWorldLocation(), client.getTickCount());
+		}
 		// The task count reaches zero when a task is finished or skipped.
 		int count = client.getVarpValue(VarPlayerID.SLAYER_COUNT);
 		if (slayerCount > 0 && count == 0 && config.slayerPause()) { paused = true; }
@@ -211,7 +248,15 @@ public class AfkingToolkitPlugin extends Plugin
 	@Subscribe
 	public void onItemContainerChanged(ItemContainerChanged event)
 	{
-		if (event.getContainerId() == InventoryID.INV || event.getContainerId() == InventoryID.WORN) { refresh(); }
+		if (event.getContainerId() == InventoryID.WORN)
+		{
+			prayerBonus = equipmentPrayerBonus(event.getItemContainer());
+			refresh();
+		}
+		else if (event.getContainerId() == InventoryID.INV)
+		{
+			refresh();
+		}
 	}
 
 	@Subscribe
@@ -221,7 +266,9 @@ public class AfkingToolkitPlugin extends Plugin
 			|| event.getVarpId() == VarPlayerID.ROCKTHROWER || event.getVarpId() == VarPlayerID.OWNEDMCANNON
 			|| event.getVarbitId() == VarbitID.MCANNON_DECAYED
 			|| event.getVarbitId() == VarbitID.GOADING_POTION_TIMER
-			|| event.getVarbitId() == VarbitID.PRAYER_REGENERATION_POTION_TIMER)
+			|| event.getVarbitId() == VarbitID.PRAYER_REGENERATION_POTION_TIMER
+			|| event.getVarbitId() == VarbitID.NZONE_ABSORB_POTION_EFFECTS
+			|| PrayerDrain.isPrayerVarbit(event.getVarbitId()))
 		{
 			refresh();
 		}
@@ -249,6 +296,25 @@ public class AfkingToolkitPlugin extends Plugin
 		refresh();
 	}
 
+	@Subscribe
+	public void onNpcSpawned(NpcSpawned event)
+	{
+		if (config.aggressionEnabled() && aggression.hasNpcFilter()
+			&& aggression.addNpc(event.getNpc(), npcName(event.getNpc())))
+		{
+			refresh();
+		}
+	}
+
+	@Subscribe
+	public void onNpcDespawned(NpcDespawned event)
+	{
+		if (aggression.removeNpc(event.getNpc()))
+		{
+			refresh();
+		}
+	}
+
 	private void clearPickupDelay()
 	{
 		alertedDrop = null;
@@ -272,6 +338,24 @@ public class AfkingToolkitPlugin extends Plugin
 				}
 			}
 		}
+	}
+
+	private void scanAggressionNpcs()
+	{
+		aggression.clearNpcs();
+		if (!config.aggressionEnabled() || !aggression.hasNpcFilter() || client.getGameState() != GameState.LOGGED_IN) { return; }
+		WorldView world = client.getTopLevelWorldView();
+		if (world == null || world.npcs() == null) { return; }
+		for (NPC npc : world.npcs())
+		{
+			if (npc != null) { aggression.addNpc(npc, npcName(npc)); }
+		}
+	}
+
+	private static String npcName(NPC npc)
+	{
+		NPCComposition comp = npc.getTransformedComposition();
+		return comp != null && comp.getName() != null ? comp.getName() : npc.getName();
 	}
 
 	private void refresh()
@@ -307,7 +391,11 @@ public class AfkingToolkitPlugin extends Plugin
 			{
 				alerts.add(new ToolkitDisplay.Alert("Restore prayer", config.prayerColor(), config.prayerStyle(), config.prayerNotification()));
 			}
-			if (config.showPrayer()) { status.add("Prayer: " + prayer); }
+			if (config.showPrayer())
+			{
+				int drainEffect = config.showPrayerTimer() ? PrayerDrain.drainEffect(client) : 0;
+				status.add(PrayerDrain.status(prayer, prayerBonus, drainEffect, config.showPrayerTimer()));
+			}
 		}
 
 		poison.update(client.getVarpValue(VarPlayerID.POISON), tick);
@@ -366,6 +454,16 @@ public class AfkingToolkitPlugin extends Plugin
 				config.prayerRegenerationColor(), config.prayerRegenerationStyle(), config.prayerRegenerationNotification()));
 		}
 
+		if (config.absorptionMode() != AfkingToolkitConfig.Trigger.OFF && isInNightmareZone(player))
+		{
+			int absorption = client.getVarbitValue(VarbitID.NZONE_ABSORB_POTION_EFFECTS);
+			if (absorption <= config.absorptionThreshold() && triggered(config.absorptionMode(), Supply.ABSORPTION))
+			{
+				alerts.add(new ToolkitDisplay.Alert("Drink absorption", config.absorptionColor(), config.absorptionStyle(), config.absorptionNotification()));
+			}
+			if (config.showAbsorption()) { status.add("Absorption: " + absorption); }
+		}
+
 		Set<Supply> worn = supplies(itemId(client.getItemContainer(InventoryID.WORN), EquipmentInventorySlot.GLOVES.getSlotIdx()));
 		if (!worn.contains(Supply.EXPEDITIOUS_BRACELET) && !worn.contains(Supply.SLAUGHTER_BRACELET)
 			&& triggered(config.braceletMode(), Supply.EXPEDITIOUS_BRACELET, Supply.SLAUGHTER_BRACELET))
@@ -403,6 +501,15 @@ public class AfkingToolkitPlugin extends Plugin
 			alerts.add(new ToolkitDisplay.Alert("Idle", config.idleColor(), config.idleStyle(), config.idleNotification()));
 		}
 
+		if (config.aggressionEnabled() && aggression.isActive())
+		{
+			if (aggression.isExpiring(tick, config.aggressionThreshold()))
+			{
+				alerts.add(new ToolkitDisplay.Alert("Reset aggression", config.aggressionColor(), config.aggressionStyle(), config.aggressionNotification()));
+			}
+			if (config.showAggression()) { status.add(aggression.status(tick)); }
+		}
+
 		TileItem drop = config.dropsEnabled()
 			? groundDrops.nearest(player.getWorldLocation(), config.dropRange(), config.ownDropsOnly()) : null;
 		alertedDrop = drop;
@@ -414,6 +521,13 @@ public class AfkingToolkitPlugin extends Plugin
 		if (!next.hasSameAlerts(display)) { alertStartedAt = System.nanoTime(); }
 		display = next;
 		notifyNewAlerts(alerts);
+	}
+
+	private boolean isInNightmareZone(Player player)
+	{
+		if (player.getWorldLocation().getPlane() <= 0) { return false; }
+		WorldView world = client.getTopLevelWorldView();
+		return world != null && Arrays.equals(world.getMapRegions(), NMZ_MAP_REGION);
 	}
 
 	private boolean triggered(AfkingToolkitConfig.Trigger trigger, Supply... wanted)
@@ -445,6 +559,22 @@ public class AfkingToolkitPlugin extends Plugin
 	{
 		ItemComposition item = itemManager.getItemComposition(itemId);
 		return item == null ? null : Text.removeTags(item.getName());
+	}
+
+	private int equipmentPrayerBonus(ItemContainer worn)
+	{
+		if (worn == null) { return 0; }
+		int total = 0;
+		for (Item item : worn.getItems())
+		{
+			if (item.getId() <= 0) { continue; }
+			ItemStats stats = itemManager.getItemStats(item.getId());
+			if (stats != null && stats.getEquipment() != null)
+			{
+				total += stats.getEquipment().getPrayer();
+			}
+		}
+		return total;
 	}
 
 	private Set<Supply> carriedSupplies()

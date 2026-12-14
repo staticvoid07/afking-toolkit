@@ -11,7 +11,9 @@ import net.runelite.api.GameState;
 import net.runelite.api.Item;
 import net.runelite.api.ItemComposition;
 import net.runelite.api.ItemContainer;
+import net.runelite.api.NPC;
 import net.runelite.api.Player;
+import net.runelite.api.Prayer;
 import net.runelite.api.Skill;
 import net.runelite.api.Tile;
 import net.runelite.api.TileItem;
@@ -19,9 +21,13 @@ import net.runelite.api.WorldView;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
+import net.runelite.api.events.ItemContainerChanged;
 import net.runelite.api.events.ItemDespawned;
 import net.runelite.api.events.ItemSpawned;
+import net.runelite.api.events.NpcDespawned;
+import net.runelite.api.events.NpcSpawned;
 import net.runelite.api.events.StatChanged;
+import net.runelite.api.events.VarbitChanged;
 import net.runelite.api.gameval.AnimationID;
 import net.runelite.api.gameval.InventoryID;
 import net.runelite.api.gameval.VarPlayerID;
@@ -30,7 +36,9 @@ import net.runelite.client.Notifier;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.Notification;
 import net.runelite.client.events.ConfigChanged;
+import net.runelite.client.game.ItemEquipmentStats;
 import net.runelite.client.game.ItemManager;
+import net.runelite.client.game.ItemStats;
 import net.runelite.client.input.KeyManager;
 import net.runelite.client.ui.overlay.OverlayManager;
 import net.runelite.client.util.HotkeyListener;
@@ -590,6 +598,122 @@ public class AfkingToolkitStateTest
 		assertEquals(List.of("Idle"), messages());
 		plugin.onStatChanged(new StatChanged(Skill.FISHING, 1100, 50, 50));
 		assertTrue(messages().isEmpty());
+	}
+
+	@Test
+	public void prayerTimerShowsRemainingDurationOnlyWhenPrayerDisplayIsOnScreen()
+	{
+		when(config.showPrayer()).thenReturn(true);
+		when(config.showPrayerTimer()).thenReturn(true);
+		tick();
+		assertEquals(List.of("Prayer: 99"), plugin.getDisplay().status);
+
+		when(client.isPrayerActive(Prayer.PROTECT_FROM_MELEE)).thenReturn(true);
+		VarbitChanged prayerToggle = new VarbitChanged();
+		prayerToggle.setVarbitId(Prayer.PROTECT_FROM_MELEE.getVarbit());
+		prayerToggle.setValue(1);
+		plugin.onVarbitChanged(prayerToggle);
+		assertEquals(List.of("Prayer: 99 (4:57)"), plugin.getDisplay().status);
+
+		ItemEquipmentStats equipStats = ItemEquipmentStats.builder().prayer(30).build();
+		ItemStats itemStats = new ItemStats(false, 0, 0, equipStats);
+		when(itemManager.getItemStats(10400)).thenReturn(itemStats);
+		ItemContainer worn = mock(ItemContainer.class);
+		when(worn.getItems()).thenReturn(new Item[] { new Item(10400, 1) });
+		when(client.getItemContainer(InventoryID.WORN)).thenReturn(worn);
+		plugin.onItemContainerChanged(new ItemContainerChanged(InventoryID.WORN, worn));
+		assertEquals(List.of("Prayer: 99 (9:54)"), plugin.getDisplay().status);
+
+		when(config.showPrayer()).thenReturn(false);
+		tick();
+		assertTrue(plugin.getDisplay().status.isEmpty());
+
+		when(config.showPrayer()).thenReturn(true);
+		when(config.prayerMode()).thenReturn(AfkingToolkitConfig.Trigger.OFF);
+		tick();
+		assertTrue(plugin.getDisplay().status.isEmpty());
+	}
+
+	@Test
+	public void nmzAbsorptionOnlyTriggersAndDisplaysInsideNightmareZone()
+	{
+		when(config.showAbsorption()).thenReturn(true);
+		carry("Absorption (4)");
+		tick();
+		assertTrue(messages().isEmpty());
+		assertTrue(plugin.getDisplay().status.isEmpty());
+
+		WorldView world = mock(WorldView.class);
+		when(world.getMapRegions()).thenReturn(new int[] { 9033 });
+		when(client.getTopLevelWorldView()).thenReturn(world);
+		// Plane 0 in region 9033 is KBD lair, not NMZ
+		tick();
+		assertTrue(messages().isEmpty());
+		assertTrue(plugin.getDisplay().status.isEmpty());
+
+		when(player.getWorldLocation()).thenReturn(new WorldPoint(2272, 4695, 3));
+		when(client.getVarbitValue(VarbitID.NZONE_ABSORB_POTION_EFFECTS)).thenReturn(50);
+		tick();
+		assertEquals(List.of("Drink absorption"), messages());
+		assertEquals(List.of("Absorption: 50"), plugin.getDisplay().status);
+
+		when(client.getVarbitValue(VarbitID.NZONE_ABSORB_POTION_EFFECTS)).thenReturn(250);
+		VarbitChanged absorptionChanged = new VarbitChanged();
+		absorptionChanged.setVarbitId(VarbitID.NZONE_ABSORB_POTION_EFFECTS);
+		absorptionChanged.setValue(250);
+		plugin.onVarbitChanged(absorptionChanged);
+		assertTrue(messages().isEmpty());
+		assertEquals(List.of("Absorption: 250"), plugin.getDisplay().status);
+
+		when(config.absorptionMode()).thenReturn(AfkingToolkitConfig.Trigger.OFF);
+		tick();
+		assertTrue(messages().isEmpty());
+		assertTrue(plugin.getDisplay().status.isEmpty());
+	}
+
+	@Test
+	public void aggressionTimerAlertsOnExpiryResetsOnMovementAndFiltersNpcs()
+	{
+		when(config.aggressionEnabled()).thenReturn(true);
+		when(config.showAggression()).thenReturn(true);
+		tickAt(10);
+		assertTrue(messages().isEmpty());
+		assertEquals(List.of("Aggro: uncalibrated"), plugin.getDisplay().status);
+
+		// Teleport >40 tiles to calibrate
+		when(player.getWorldLocation()).thenReturn(new WorldPoint(3700, 3800, 0));
+		tickAt(20);
+		assertTrue(messages().isEmpty());
+		assertEquals(List.of("Aggro: 10:00"), plugin.getDisplay().status);
+
+		tickAt(1019);
+		assertTrue(messages().isEmpty());
+		assertEquals(List.of("Aggro: 0:01"), plugin.getDisplay().status);
+
+		tickAt(1020);
+		assertEquals(List.of("Reset aggression"), messages());
+
+		// Walk >10 tiles away to reset aggression
+		when(player.getWorldLocation()).thenReturn(new WorldPoint(3700, 3812, 0));
+		tickAt(1025);
+		assertTrue(messages().isEmpty());
+		assertEquals(List.of("Aggro: 10:00"), plugin.getDisplay().status);
+
+		// Configure NPC filter: inactive until a matching NPC is present
+		when(config.aggressionNpcs()).thenReturn("Ammonite Crab");
+		ConfigChanged npcFilterChange = new ConfigChanged();
+		npcFilterChange.setGroup(AfkingToolkitConfig.GROUP);
+		npcFilterChange.setKey("aggressionNpcs");
+		plugin.onConfigChanged(npcFilterChange);
+		assertTrue(plugin.getDisplay().status.isEmpty());
+
+		NPC crab = mock(NPC.class);
+		when(crab.getName()).thenReturn("Ammonite Crab");
+		plugin.onNpcSpawned(new NpcSpawned(crab));
+		assertEquals(List.of("Aggro: 10:00"), plugin.getDisplay().status);
+
+		plugin.onNpcDespawned(new NpcDespawned(crab));
+		assertTrue(plugin.getDisplay().status.isEmpty());
 	}
 
 	private void tickAt(int tick)

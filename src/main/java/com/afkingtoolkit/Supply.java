@@ -8,7 +8,7 @@ import net.runelite.api.Skill;
 enum Supply
 {
 	FOOD, PRAYER, ANTIPOISON, ATTACK, STRENGTH, DEFENCE, RANGED, MAGIC,
-	GOADING, PRAYER_REGENERATION, EXPEDITIOUS_BRACELET, SLAUGHTER_BRACELET;
+	GOADING, PRAYER_REGENERATION, ABSORPTION, EXPEDITIOUS_BRACELET, SLAUGHTER_BRACELET;
 
 	private static final Set<String> PRAYER_NAMES = Set.of(
 		"prayer potion", "super restore", "blighted super restore", "sanfew serum", "prayer mix",
@@ -63,6 +63,7 @@ enum Supply
 		if (MAGIC_NAMES.contains(name)) { supplies.add(MAGIC); }
 		if (name.equals("goading potion")) { supplies.add(GOADING); }
 		if (name.equals("prayer regeneration potion")) { supplies.add(PRAYER_REGENERATION); }
+		if (name.equals("absorption")) { supplies.add(ABSORPTION); }
 		if (name.equals("expeditious bracelet")) { supplies.add(EXPEDITIOUS_BRACELET); }
 		if (name.equals("bracelet of slaughter")) { supplies.add(SLAUGHTER_BRACELET); }
 		return supplies;

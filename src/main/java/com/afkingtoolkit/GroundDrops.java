@@ -17,15 +17,21 @@ final class GroundDrops
 	/** Takes semicolon-separated item names, where * matches any run of characters. */
 	void configure(String text)
 	{
+		names = compileNames(text);
+		clear();
+	}
+
+	static Pattern compileNames(String text)
+	{
+		if (text == null || text.isEmpty()) { return null; }
 		List<String> globs = new ArrayList<>();
 		for (String token : text.split("[;\\n]"))
 		{
 			String glob = token.trim();
 			if (!glob.isEmpty()) { globs.add(toRegex(glob)); }
 		}
-		names = globs.isEmpty() ? null
+		return globs.isEmpty() ? null
 			: Pattern.compile(String.join("|", globs), Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
-		clear();
 	}
 
 	private static String toRegex(String glob)

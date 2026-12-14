@@ -104,6 +104,12 @@ public interface AfkingToolkitConfig extends Config
 	@ConfigSection(name = "Idle", description = "", position = 11, closedByDefault = true)
 	String idle = "idle";
 
+	@ConfigSection(name = "NMZ absorption", description = "", position = 12, closedByDefault = true)
+	String absorption = "absorption";
+
+	@ConfigSection(name = "Aggression", description = "", position = 13, closedByDefault = true)
+	String aggression = "aggression";
+
 	@ConfigItem(keyName = "dimEnabled", name = "Dim screen", description = "", section = display, position = 0)
 	default boolean dimEnabled() { return true; }
 
@@ -184,6 +190,9 @@ public interface AfkingToolkitConfig extends Config
 
 	@ConfigItem(keyName = "showPrayer", name = "Show prayer points", description = "", section = prayer, position = 4)
 	default boolean showPrayer() { return false; }
+
+	@ConfigItem(keyName = "showPrayerTimer", name = "Show time remaining", description = "Estimated time until prayer points reach 0 while prayer points are shown.", section = prayer, position = 5)
+	default boolean showPrayerTimer() { return false; }
 
 	@ConfigItem(keyName = "healthMode", name = "Alert when", description = "Off, always, or only while you carry food.", section = health, position = 0)
 	default Trigger healthMode() { return Trigger.ALWAYS; }
@@ -298,6 +307,42 @@ public interface AfkingToolkitConfig extends Config
 	@ConfigItem(keyName = "idleStyle", name = "Style", description = "", section = idle, position = 3)
 	default AlertStyle idleStyle() { return AlertStyle.FLASH; }
 
+	@ConfigItem(keyName = "absorptionMode", name = "Alert when", description = "Off, always, or only while you carry absorption potions in Nightmare Zone.", section = absorption, position = 0)
+	default Trigger absorptionMode() { return Trigger.SUPPLIES; }
+
+	@Range(min = 0, max = 1000)
+	@ConfigItem(keyName = "absorptionThreshold", name = "Alert at or below", description = "Absorption points remaining.", section = absorption, position = 1)
+	default int absorptionThreshold() { return 50; }
+
+	@ConfigItem(keyName = "absorptionColor", name = "Colour", description = "", section = absorption, position = 2)
+	default Color absorptionColor() { return new Color(170, 210, 230); }
+
+	@ConfigItem(keyName = "absorptionStyle", name = "Style", description = "", section = absorption, position = 3)
+	default AlertStyle absorptionStyle() { return AlertStyle.FLASH; }
+
+	@ConfigItem(keyName = "showAbsorption", name = "Show absorption", description = "", section = absorption, position = 4)
+	default boolean showAbsorption() { return false; }
+
+	@ConfigItem(keyName = "aggressionEnabled", name = "Enabled", description = "Alerts when the 10-minute NPC aggression timer expires. Teleport or enter a new area to calibrate.", section = aggression, position = 0)
+	default boolean aggressionEnabled() { return false; }
+
+	@ConfigItem(keyName = "aggressionNpcs", name = "NPC names", description = "Optional semicolon-separated NPC names, not case-sensitive. Use * as a wildcard, e.g. Ammonite Crab; *crab.", section = aggression, position = 1)
+	default String aggressionNpcs() { return ""; }
+
+	@Range(min = 0, max = 300)
+	@Units(Units.SECONDS)
+	@ConfigItem(keyName = "aggressionThreshold", name = "Alert at or below", description = "Seconds remaining before aggression expires. Set to 0 to alert once it expires.", section = aggression, position = 2)
+	default int aggressionThreshold() { return 0; }
+
+	@ConfigItem(keyName = "aggressionColor", name = "Colour", description = "", section = aggression, position = 3)
+	default Color aggressionColor() { return new Color(255, 140, 50); }
+
+	@ConfigItem(keyName = "aggressionStyle", name = "Style", description = "", section = aggression, position = 4)
+	default AlertStyle aggressionStyle() { return AlertStyle.FLASH; }
+
+	@ConfigItem(keyName = "showAggression", name = "Show timer", description = "", section = aggression, position = 5)
+	default boolean showAggression() { return false; }
+
 	@ConfigItem(keyName = "healthNotification", name = "Notify", description = "Sends a notification when this alert starts.", section = health, position = 99)
 	default Notification healthNotification() { return Notification.OFF; }
 
@@ -327,4 +372,10 @@ public interface AfkingToolkitConfig extends Config
 
 	@ConfigItem(keyName = "idleNotification", name = "Notify", description = "Sends a notification when this alert starts.", section = idle, position = 99)
 	default Notification idleNotification() { return Notification.OFF; }
+
+	@ConfigItem(keyName = "absorptionNotification", name = "Notify", description = "Sends a notification when this alert starts.", section = absorption, position = 99)
+	default Notification absorptionNotification() { return Notification.OFF; }
+
+	@ConfigItem(keyName = "aggressionNotification", name = "Notify", description = "Sends a notification when this alert starts.", section = aggression, position = 99)
+	default Notification aggressionNotification() { return Notification.OFF; }
 }

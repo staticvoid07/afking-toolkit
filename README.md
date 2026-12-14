@@ -14,6 +14,8 @@ When several alerts are active they take turns on screen. Press **Ctrl+Alt+D** t
 | Combat boost | A stat's boost has worn down to N levels above your base level (default 10) |
 | Goading potion | Your goading potion has run out |
 | Prayer regeneration | Your prayer regeneration potion has run out |
+| NMZ absorption | Absorption points are at or below a threshold (default 50) inside Nightmare Zone |
+| Aggression | The 10-minute NPC aggression timer expires (once calibrated by teleporting or entering a new area) |
 | Slayer bracelet | You are not wearing an expeditious bracelet or bracelet of slaughter |
 | Cannon | Your cannon is broken, low on cannonballs (default 5 or fewer) or has stopped turning |
 | Idle | You have not gained any experience for a set time (default 30 seconds) |

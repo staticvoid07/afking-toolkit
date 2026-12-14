@@ -15,6 +15,7 @@ public class SupplyTest
 		assertEquals(Set.of(Supply.PRAYER), Supply.classify("Super restore(4)", null));
 		assertEquals(Set.of(Supply.GOADING), Supply.classify("Goading potion(2)", null));
 		assertEquals(Set.of(Supply.PRAYER_REGENERATION), Supply.classify("Prayer regeneration potion(4)", null));
+		assertEquals(Set.of(Supply.ABSORPTION), Supply.classify("Absorption (3)", null));
 	}
 
 	@Test
